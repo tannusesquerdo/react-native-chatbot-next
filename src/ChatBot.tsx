@@ -14,6 +14,10 @@ import { resolveStepDelay } from './engine/delayResolver';
 import { applyUpdateStep, createEndPayload, toRenderedMap } from './engine/runtimeState';
 import { shouldRenderCustomStep } from './engine/customStepRules';
 
+type ScrollHandle = {
+  scrollToEnd: (options?: { animated?: boolean }) => void;
+};
+
 function toRendered(step: Step, steps: Record<string, RenderedStep>, previousValue?: unknown): RenderedStep {
   if (isTextStep(step)) {
     const message = typeof step.message === 'function' ? step.message({ previousValue, steps }) : step.message;
@@ -84,7 +88,7 @@ export default function ChatBot(props: ChatBotProps) {
   const valuesRef = useRef<unknown[]>(values);
 
   const renderedById = useMemo(() => toRenderedMap(renderedSteps), [renderedSteps]);
-  const scrollRef = useRef<any>(null);
+  const scrollRef = useRef<ScrollHandle | null>(null);
   const currentStep = useMemo(() => {
     for (let i = renderedSteps.length - 1; i >= 0; i -= 1) {
       const resolved = stepMap[stepKey(renderedSteps[i].id)];
@@ -290,6 +294,7 @@ export default function ChatBot(props: ChatBotProps) {
           contentInsetAdjustmentBehavior: 'never',
           keyboardDismissMode: 'interactive',
           keyboardLiftBehavior: 'whenAtEnd',
+          offset: keyboardVerticalOffset,
           ...keyboardChatScrollViewProps,
           ...scrollViewProps,
         }
@@ -390,7 +395,11 @@ export default function ChatBot(props: ChatBotProps) {
       </View>
 
       {currentStep && isUserStep(currentStep) ? (
-        <KeyboardStickyView style={styles.composer} {...keyboardStickyViewProps}>
+        <KeyboardStickyView
+          style={styles.composer}
+          offset={{ opened: keyboardVerticalOffset }}
+          {...keyboardStickyViewProps}
+        >
           <InputBar
             placeholder={placeholder}
             onSubmit={handleUserSubmit}

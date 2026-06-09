@@ -22,12 +22,11 @@
     "react-native-reanimated": ">=3"
   },
   "peerDependenciesMeta": {
-    "react-native-reanimated": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@types/react": "^19.1.0",
+    "react-native-keyboard-controller": "^1.21.0",
+    "react-native-reanimated": "^3.16.7",
     "tsup": "^8.0.2",
     "typescript": "^5.6.3",
     "vitest": "^2.1.8"
