@@ -1,4 +1,6 @@
-import type { ReactElement } from 'react';
+import type { ComponentType, ReactElement } from 'react';
+import type { ScrollViewProps } from 'react-native';
+import type { KeyboardChatScrollViewProps, KeyboardStickyViewProps } from 'react-native-keyboard-controller';
 import type { Step, RenderedStep } from './steps';
 
 export type ChatBotHandleEndPayload = {
@@ -45,5 +47,8 @@ export type ChatBotProps = {
   footerStyle?: object;
   inputStyle?: object;
   submitButtonStyle?: object;
-  scrollViewProps?: object;
+  scrollViewProps?: ScrollViewProps;
+  keyboardChatScrollViewProps?: Omit<KeyboardChatScrollViewProps, 'children'>;
+  keyboardStickyViewProps?: Omit<KeyboardStickyViewProps, 'children'>;
+  ScrollViewComponent?: ComponentType<any>;
 };

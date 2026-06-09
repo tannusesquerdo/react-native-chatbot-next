@@ -1,5 +1,6 @@
 import React, { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, LayoutAnimation, Platform, ScrollView, StyleSheet, UIManager, View } from 'react-native';
+import { LayoutAnimation, Platform, StyleSheet, UIManager, View } from 'react-native';
+import { KeyboardChatScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import type { ChatBotProps } from './types/props';
 import type { RenderedStep, Step, StepId } from './types/steps';
 import { Bubble } from './components/Bubble';
@@ -12,6 +13,10 @@ import { nextStepId } from './engine/triggerResolver';
 import { resolveStepDelay } from './engine/delayResolver';
 import { applyUpdateStep, createEndPayload, toRenderedMap } from './engine/runtimeState';
 import { shouldRenderCustomStep } from './engine/customStepRules';
+
+type ScrollHandle = {
+  scrollToEnd: (options?: { animated?: boolean }) => void;
+};
 
 function toRendered(step: Step, steps: Record<string, RenderedStep>, previousValue?: unknown): RenderedStep {
   if (isTextStep(step)) {
@@ -55,6 +60,9 @@ export default function ChatBot(props: ChatBotProps) {
     submitButtonContent,
     submitButtonStyle,
     scrollViewProps,
+    keyboardChatScrollViewProps,
+    keyboardStickyViewProps,
+    ScrollViewComponent = KeyboardChatScrollView,
     keyboardVerticalOffset = 0,
     animationMode = 'layout',
     showBotTyping = true,
@@ -80,7 +88,7 @@ export default function ChatBot(props: ChatBotProps) {
   const valuesRef = useRef<unknown[]>(values);
 
   const renderedById = useMemo(() => toRenderedMap(renderedSteps), [renderedSteps]);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollHandle | null>(null);
   const currentStep = useMemo(() => {
     for (let i = renderedSteps.length - 1; i >= 0; i -= 1) {
       const resolved = stepMap[stepKey(renderedSteps[i].id)];
@@ -279,112 +287,131 @@ export default function ChatBot(props: ChatBotProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const resolvedScrollViewProps =
+    ScrollViewComponent === KeyboardChatScrollView
+      ? {
+          automaticallyAdjustContentInsets: false,
+          contentInsetAdjustmentBehavior: 'never',
+          keyboardDismissMode: 'interactive',
+          keyboardLiftBehavior: 'whenAtEnd',
+          offset: keyboardVerticalOffset,
+          ...keyboardChatScrollViewProps,
+          ...scrollViewProps,
+        }
+      : scrollViewProps;
+
+  const ChatScrollViewComponent = ScrollViewComponent as React.ComponentType<any>;
+
   return (
-    <KeyboardAvoidingView
-      style={[styles.container, style]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={keyboardVerticalOffset}
-    >
+    <View style={[styles.container, style]}>
       {headerComponent}
-      <ScrollView
-        ref={scrollRef}
-        style={[styles.content, contentStyle]}
-        keyboardShouldPersistTaps="handled"
-        onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
-        {...(scrollViewProps as object)}
-      >
-        {renderedSteps.map((step, idx) => {
-          const fullStep = stepMap[stepKey(step.id)];
+      <View style={styles.scrollArea}>
+        <ChatScrollViewComponent
+          ref={scrollRef}
+          style={[styles.content, contentStyle]}
+          keyboardShouldPersistTaps="handled"
+          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+          {...(resolvedScrollViewProps as object)}
+        >
+          {renderedSteps.map((step, idx) => {
+            const fullStep = stepMap[stepKey(step.id)];
 
-          if (step.typing) {
-            return (
-              <AnimatedMessage key={`${String(step.id)}-${idx}`} mode={animationMode}>
-                <TypingBubble botBubbleColor={botBubbleColor} avatarUri={botAvatar} avatarStyle={avatarStyle} avatarWrapperStyle={avatarWrapperStyle} />
-              </AnimatedMessage>
-            );
-          }
-
-          if (step.message) {
-            const isUser = String(step.id).includes('-value');
-            return (
-              <AnimatedMessage key={`${String(step.id)}-${idx}`} mode={animationMode}>
-                <Bubble
-                  text={step.message}
-                  isUser={isUser}
-                  style={isUser ? userBubbleStyle : bubbleStyle}
-                  botBubbleColor={botBubbleColor}
-                  userBubbleColor={userBubbleColor}
-                  botFontColor={botFontColor}
-                  userFontColor={userFontColor}
-                  avatarUri={isUser ? userAvatar : isTextStep(fullStep as Step) ? (fullStep as any).avatar ?? botAvatar : botAvatar}
-                  hideAvatar={isUser ? hideUserAvatar : false}
-                  avatarStyle={avatarStyle}
-                  avatarWrapperStyle={avatarWrapperStyle}
-                />
-              </AnimatedMessage>
-            );
-          }
-
-          if (step.options) {
-            return (
-              <AnimatedMessage key={`${String(step.id)}-${idx}`} mode={animationMode}>
-                <Options
-                  options={step.options}
-                  onSelect={(option) => handleOptionSelect(option.value, option.trigger, option.label)}
-                  optionStyle={optionStyle}
-                  optionElementStyle={optionElementStyle}
-                  optionFontColor={optionFontColor}
-                  optionBubbleColor={optionBubbleColor}
-                />
-              </AnimatedMessage>
-            );
-          }
-
-          if (step.component) {
-            const isCustom = fullStep && isCustomStep(fullStep);
-            const previousStep = idx > 0 ? renderedSteps[idx - 1] : undefined;
-            const enhanced = React.isValidElement(step.component)
-              ? cloneElement(step.component, {
-                  step,
-                  steps: renderedById,
-                  previousStep,
-                  triggerNextStep,
-                } as Record<string, unknown>)
-              : step.component;
-
-            if (isCustom && fullStep.asMessage) {
+            if (step.typing) {
               return (
                 <AnimatedMessage key={`${String(step.id)}-${idx}`} mode={animationMode}>
-                  <View style={[styles.customAsMessage, customStyle]}>{enhanced}</View>
+                  <TypingBubble botBubbleColor={botBubbleColor} avatarUri={botAvatar} avatarStyle={avatarStyle} avatarWrapperStyle={avatarWrapperStyle} />
                 </AnimatedMessage>
               );
             }
 
-            if (!shouldRenderCustomStep(fullStep, idx, renderedSteps.length)) return null;
+            if (step.message) {
+              const isUser = String(step.id).includes('-value');
+              return (
+                <AnimatedMessage key={`${String(step.id)}-${idx}`} mode={animationMode}>
+                  <Bubble
+                    text={step.message}
+                    isUser={isUser}
+                    style={isUser ? userBubbleStyle : bubbleStyle}
+                    botBubbleColor={botBubbleColor}
+                    userBubbleColor={userBubbleColor}
+                    botFontColor={botFontColor}
+                    userFontColor={userFontColor}
+                    avatarUri={isUser ? userAvatar : isTextStep(fullStep as Step) ? (fullStep as any).avatar ?? botAvatar : botAvatar}
+                    hideAvatar={isUser ? hideUserAvatar : false}
+                    avatarStyle={avatarStyle}
+                    avatarWrapperStyle={avatarWrapperStyle}
+                  />
+                </AnimatedMessage>
+              );
+            }
 
-            return (
-              <AnimatedMessage key={`${String(step.id)}-${idx}`} mode={animationMode}>
-                <View style={customStyle}>{enhanced}</View>
-              </AnimatedMessage>
-            );
-          }
+            if (step.options) {
+              return (
+                <AnimatedMessage key={`${String(step.id)}-${idx}`} mode={animationMode}>
+                  <Options
+                    options={step.options}
+                    onSelect={(option) => handleOptionSelect(option.value, option.trigger, option.label)}
+                    optionStyle={optionStyle}
+                    optionElementStyle={optionElementStyle}
+                    optionFontColor={optionFontColor}
+                    optionBubbleColor={optionBubbleColor}
+                  />
+                </AnimatedMessage>
+              );
+            }
 
-          return null;
-        })}
-      </ScrollView>
+            if (step.component) {
+              const isCustom = fullStep && isCustomStep(fullStep);
+              const previousStep = idx > 0 ? renderedSteps[idx - 1] : undefined;
+              const enhanced = React.isValidElement(step.component)
+                ? cloneElement(step.component, {
+                    step,
+                    steps: renderedById,
+                    previousStep,
+                    triggerNextStep,
+                  } as Record<string, unknown>)
+                : step.component;
+
+              if (isCustom && fullStep.asMessage) {
+                return (
+                  <AnimatedMessage key={`${String(step.id)}-${idx}`} mode={animationMode}>
+                    <View style={[styles.customAsMessage, customStyle]}>{enhanced}</View>
+                  </AnimatedMessage>
+                );
+              }
+
+              if (!shouldRenderCustomStep(fullStep, idx, renderedSteps.length)) return null;
+
+              return (
+                <AnimatedMessage key={`${String(step.id)}-${idx}`} mode={animationMode}>
+                  <View style={customStyle}>{enhanced}</View>
+                </AnimatedMessage>
+              );
+            }
+
+            return null;
+          })}
+        </ChatScrollViewComponent>
+      </View>
 
       {currentStep && isUserStep(currentStep) ? (
-        <InputBar
-          placeholder={placeholder}
-          onSubmit={handleUserSubmit}
-          inputStyle={inputStyle}
-          submitButtonStyle={submitButtonStyle}
-          submitButtonContent={submitButtonContent}
-          footerStyle={footerStyle}
-          inputAttributes={currentInputAttributes as Record<string, unknown>}
-        />
+        <KeyboardStickyView
+          style={styles.composer}
+          offset={{ opened: keyboardVerticalOffset }}
+          {...keyboardStickyViewProps}
+        >
+          <InputBar
+            placeholder={placeholder}
+            onSubmit={handleUserSubmit}
+            inputStyle={inputStyle}
+            submitButtonStyle={submitButtonStyle}
+            submitButtonContent={submitButtonContent}
+            footerStyle={footerStyle}
+            inputAttributes={currentInputAttributes as Record<string, unknown>}
+          />
+        </KeyboardStickyView>
       ) : null}
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -395,6 +422,13 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+  },
+  scrollArea: {
+    flex: 1,
+  },
+  composer: {
+    flexShrink: 0,
+    width: '100%',
   },
   customAsMessage: {
     paddingHorizontal: 10,
